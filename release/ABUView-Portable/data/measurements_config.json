@@ -1,0 +1,114 @@
+[
+  {
+    "name": "Instantaneous Voltage L1",
+    "class_id": 3,
+    "logical_name": "1.0.32.7.0.255",
+    "attribute": 2,
+    "scale": 0.1,
+    "unit": "V"
+  },
+  {
+    "name": "Instantaneous Voltage L2",
+    "class_id": 3,
+    "logical_name": "1.0.52.7.0.255",
+    "attribute": 2,
+    "scale": 0.1,
+    "unit": "V"
+  },
+  {
+    "name": "Instantaneous Voltage L3",
+    "class_id": 3,
+    "logical_name": "1.0.72.7.0.255",
+    "attribute": 2,
+    "scale": 0.1,
+    "unit": "V"
+  },
+  {
+    "name": "Instantaneous Current L1",
+    "class_id": 3,
+    "logical_name": "1.0.31.7.0.255",
+    "attribute": 2,
+    "scale": 0.01,
+    "unit": "A"
+  },
+  {
+    "name": "Instantaneous Current L2",
+    "class_id": 3,
+    "logical_name": "1.0.51.7.0.255",
+    "attribute": 2,
+    "scale": 0.01,
+    "unit": "A"
+  },
+  {
+    "name": "Instantaneous Current L3",
+    "class_id": 3,
+    "logical_name": "1.0.71.7.0.255",
+    "attribute": 2,
+    "scale": 0.01,
+    "unit": "A"
+  },
+  {
+    "name": "Current N",
+    "class_id": 3,
+    "logical_name": "1.0.91.7.0.255",
+    "attribute": 2,
+    "scale": 0.01,
+    "unit": "A"
+  },
+  {
+    "name": "Instantaneous Active Import Power (+P)",
+    "class_id": 3,
+    "logical_name": "1.0.1.7.0.255",
+    "attribute": 2,
+    "scale": 1,
+    "unit": "W"
+  },
+  {
+    "name": "Instantaneous Reactive Import Power (+Q)",
+    "class_id": 3,
+    "logical_name": "1.0.3.7.0.255",
+    "attribute": 2,
+    "scale": 1,
+    "unit": "var"
+  },
+  {
+    "name": "Instantaneous Apparent Import Power (+S)",
+    "class_id": 3,
+    "logical_name": "1.0.9.7.0.255",
+    "attribute": 2,
+    "scale": 1,
+    "unit": "VA"
+  },
+  {
+    "name": "Instantaneous Power Factor Total",
+    "class_id": 3,
+    "logical_name": "1.0.13.7.0.255",
+    "attribute": 2,
+    "scale": 0.001,
+    "unit": ""
+  },
+  {
+    "name": "Frequency",
+    "class_id": 3,
+    "logical_name": "1.0.14.7.0.255",
+    "attribute": 2,
+    "scale": 0.01,
+    "unit": "Hz"
+  },
+  {
+    "name": "Voltage Sags L1",
+    "class_id": 3,
+    "logical_name": "1.0.32.32.0.255",
+    "attribute": 2,
+    "scale": 1,
+    "unit": ""
+  },
+  {
+    "name": "Voltage Swells L1",
+    "class_id": 3,
+    "logical_name": "1.0.32.36.0.255",
+    "attribute": 2,
+    "scale": 1,
+    "unit": ""
+  }
+]

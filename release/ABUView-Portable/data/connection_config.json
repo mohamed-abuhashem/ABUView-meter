@@ -1,0 +1,18 @@
+{
+  "conn_mode": "Optical Sonda",
+  "ip": "",
+  "port": 4059,
+  "com_port": "Web Serial",
+  "start_baud": 300,
+  "use_iec_handshake": true,
+  "server_physical_address": 0,
+  "com_delay_ms": 300,
+  "overtime_ms": 2048,
+  "post_ack_delay_ms": 250,
+  "client_address": 16,
+  "server_address": 1,
+  "auth_mode": "NONE",
+  "timeout": 20,
+  "retries": 1,
+  "selected_profile_key": "QUILL"
+}

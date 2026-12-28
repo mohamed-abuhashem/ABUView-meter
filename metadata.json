@@ -1,0 +1,6 @@
+{
+  "name": "ABUView Meter Manager",
+  "description": "Smart meter DLMS/COSEM management and diagnostic suite supporting TCP/IP Wrapper and Optical Sonda IEC 62056-21 Mode E HDLC.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
