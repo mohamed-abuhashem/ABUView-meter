@@ -1,14 +1,11 @@
 import React, { useState } from "react";
 import {
-  Activity,
   Copy,
   Eye,
   EyeOff,
-  FolderOpen,
   Plug,
   PlugZap,
   RefreshCw,
-  Terminal,
 } from "lucide-react";
 import type {
   ConfigAuthLevel,
@@ -26,6 +23,7 @@ interface ConnectionViewProps {
   hlsKeys: HlsSecurityKeys;
   connected: boolean;
   busy: boolean;
+  refreshing?: boolean;
   localBridgeSupported?: boolean;
   localPorts?: LocalSerialPortInfo[];
   scanningPorts?: boolean;
@@ -36,14 +34,9 @@ interface ConnectionViewProps {
   onUpdateHlsKeys: (keys: HlsSecurityKeys) => void;
   onLoadMumsPreset: () => void;
   onRefreshPorts?: () => void;
-  onTestTcpPing: () => void;
-  onTestComBridge: () => void;
-  onTestOpticalTxRx: () => void;
   onConnect: () => void;
   onDisconnect: () => void;
-  onRefreshCatalog: () => void;
-  onLoadLocalCatalog: () => void;
-  onShowCommTrace: () => void;
+  onRefreshConnection: () => void;
 }
 
 const AUTH_OPTIONS: Array<{
@@ -75,6 +68,7 @@ export const ConnectionView: React.FC<ConnectionViewProps> = ({
   hlsKeys,
   connected,
   busy,
+  refreshing = false,
   localBridgeSupported = false,
   localPorts = [],
   scanningPorts = false,
@@ -85,14 +79,9 @@ export const ConnectionView: React.FC<ConnectionViewProps> = ({
   onUpdateHlsKeys,
   onLoadMumsPreset,
   onRefreshPorts,
-  onTestTcpPing,
-  onTestComBridge,
-  onTestOpticalTxRx,
   onConnect,
   onDisconnect,
-  onRefreshCatalog,
-  onLoadLocalCatalog,
-  onShowCommTrace,
+  onRefreshConnection,
 }) => {
   const webSerialAvailable = isWebSerialSupported();
   const isSerial = config.conn_mode === "Optical Sonda";
@@ -473,39 +462,6 @@ export const ConnectionView: React.FC<ConnectionViewProps> = ({
             Connect
           </button>
 
-          {isSerial ? (
-            <>
-              <button
-                type="button"
-                disabled={busy || connected}
-                onClick={onTestComBridge}
-                className="inline-flex items-center gap-2 rounded-lg bg-[#087B89] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066B76] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
-              >
-                <Activity className="h-4 w-4" />
-                Test COM Bridge
-              </button>
-              <button
-                type="button"
-                disabled={busy || connected}
-                onClick={onTestOpticalTxRx}
-                className="inline-flex items-center gap-2 rounded-lg border border-[#087B89] bg-[#E5F2F3] px-4 py-2 text-sm font-semibold text-[#087B89] hover:bg-[#D5ECEE] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
-              >
-                <Activity className="h-4 w-4" />
-                Optical TX/RX Test
-              </button>
-            </>
-          ) : (
-            <button
-              type="button"
-              disabled={busy || connected}
-              onClick={onTestTcpPing}
-              className="inline-flex items-center gap-2 rounded-lg bg-[#087B89] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066B76] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
-            >
-              <Activity className="h-4 w-4" />
-              TEST TCP / PING
-            </button>
-          )}
-
           <button
             type="button"
             disabled={busy || !connected}
@@ -518,31 +474,12 @@ export const ConnectionView: React.FC<ConnectionViewProps> = ({
 
           <button
             type="button"
-            disabled={busy || !connected}
-            onClick={onRefreshCatalog}
-            className="inline-flex items-center gap-2 rounded-lg bg-slate-700 px-4 py-2 text-sm font-semibold text-white hover:bg-slate-800 disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
+            disabled={busy || refreshing}
+            onClick={onRefreshConnection}
+            className="inline-flex items-center gap-2 rounded-lg bg-[#087B89] px-4 py-2 text-sm font-semibold text-white hover:bg-[#066B76] disabled:cursor-not-allowed disabled:opacity-50 whitespace-nowrap shrink-0"
           >
-            <RefreshCw className="h-4 w-4" />
-            Refresh Object Catalog
-          </button>
-
-          <button
-            type="button"
-            disabled={busy}
-            onClick={onLoadLocalCatalog}
-            className="inline-flex items-center gap-2 rounded-lg bg-[#E5F2F3] px-4 py-2 text-sm font-semibold text-[#087B89] hover:bg-[#D5ECEE] disabled:opacity-50 whitespace-nowrap shrink-0"
-          >
-            <FolderOpen className="h-4 w-4" />
-            Load Local Catalog
-          </button>
-
-          <button
-            type="button"
-            onClick={onShowCommTrace}
-            className="inline-flex items-center gap-2 rounded-lg border border-slate-300 bg-white px-4 py-2 text-sm font-semibold text-slate-700 hover:bg-slate-50 whitespace-nowrap shrink-0"
-          >
-            <Terminal className="h-4 w-4" />
-            Show Comm Trace
+            <RefreshCw className={`h-4 w-4 ${refreshing ? "animate-spin" : ""}`} />
+            Refresh Connection
           </button>
         </div>
 

@@ -2239,6 +2239,101 @@ export class DlmsSessionClient {
     this.connected = false;
   }
 
+  /**
+   * Verifies that the currently active DLMS session (TCP/IP or Optical Sonda)
+   * actually receives a valid DLMS response from the meter without reconnecting.
+   */
+  async verifyConnection(cfg: ConnectionConfig): Promise<{
+    alive: boolean;
+    message: string;
+    respondedObis?: string;
+    detail?: string;
+  }> {
+    const isSerial = cfg.conn_mode === "Optical Sonda";
+    const hasHandle = isSerial ? Boolean(this.activeSerialTransport) : Boolean(this.tcpSessionId);
+    const label = this.endpointLabel(cfg);
+
+    if (!this.connected || !hasHandle) {
+      this.connected = false;
+      COMM_EVENTS.record(
+        "KEEPALIVE",
+        `Refresh Connection: no active ${cfg.conn_mode} DLMS session (${label}).`,
+        "WARNING"
+      );
+      return {
+        alive: false,
+        message: "Status: Disconnected — no active DLMS session to verify.",
+      };
+    }
+
+    const probeCfg: ConnectionConfig = {
+      ...cfg,
+      timeout: Math.min(Math.max(Number(cfg.timeout) || 5, 2), 6),
+    };
+    const useLn = resolveEffectiveUseLogicalName(probeCfg);
+
+    try {
+      if (useLn) {
+        const candidates: Array<{ classId: number; obis: string; name: string }> = [
+          { classId: 8, obis: "0.0.1.0.0.255", name: "Clock" },
+          { classId: 1, obis: "0.0.96.1.0.255", name: "Serial Number" },
+        ];
+        let lastErrCode: number | null = null;
+        let lastObis = "";
+
+        for (const target of candidates) {
+          const req = buildGetRequestNormal(target.classId, target.obis, 2);
+          const rxApdu = await this.exchangeApdu(probeCfg, req, "KEEPALIVE");
+          const parsed = parseGetResponse(rxApdu);
+          lastObis = target.obis;
+          if (parsed.errorCode === 0) {
+            const msg = `Status: Connected — meter responded to DLMS GET (${target.name} ${target.obis}) via ${label}.`;
+            COMM_EVENTS.record("KEEPALIVE", msg, "INFO");
+            return { alive: true, respondedObis: target.obis, message: msg };
+          }
+          lastErrCode = parsed.errorCode;
+        }
+
+        const msg = `Status: Connected — meter responded to DLMS GET (${lastObis}, DLMS code ${lastErrCode}) via ${label}.`;
+        COMM_EVENTS.record("KEEPALIVE", msg, "INFO");
+        return { alive: true, respondedObis: lastObis, message: msg };
+      }
+
+      // Short Name (SN) referencing
+      const clockSn = this.shortNameMap.get("8:0.0.1.0.0.255");
+      const serialSn = this.shortNameMap.get("1:0.0.96.1.0.255");
+      const snTarget =
+        clockSn !== undefined
+          ? { sn: (clockSn + 8) & 0xffff, obis: "0.0.1.0.0.255" }
+          : serialSn !== undefined
+          ? { sn: (serialSn + 8) & 0xffff, obis: "0.0.96.1.0.255" }
+          : { sn: 0xfa08, obis: "0.0.40.0.0.255" };
+
+      const req = buildReadRequestNormal(snTarget.sn);
+      const rxApdu = await this.exchangeApdu(probeCfg, req, "KEEPALIVE");
+      const parsed = parseReadResponse(rxApdu);
+      const detail =
+        parsed.errorCode === 0
+          ? `SN 0x${snTarget.sn.toString(16).toUpperCase()}`
+          : `SN 0x${snTarget.sn.toString(16).toUpperCase()}, DLMS code ${parsed.errorCode}`;
+      const msg = `Status: Connected — meter responded to DLMS Read (${detail}) via ${label}.`;
+      COMM_EVENTS.record("KEEPALIVE", msg, "INFO");
+      return { alive: true, respondedObis: snTarget.obis, detail, message: msg };
+    } catch (err) {
+      const reason = (err as Error).message || String(err);
+      // Mark disconnected before calling disconnect so stale handles close without sending DISC
+      this.connected = false;
+      try {
+        await this.disconnect(cfg);
+      } catch {
+        // ignore stale session teardown errors
+      }
+      const msg = `Status: Disconnected — meter did not respond via ${label}: ${reason}`;
+      COMM_EVENTS.record("KEEPALIVE", msg, "ERROR");
+      return { alive: false, detail: reason, message: msg };
+    }
+  }
+
   private async exchangeTcpRawFrame(
     cfg: ConnectionConfig,
     frame: Uint8Array,

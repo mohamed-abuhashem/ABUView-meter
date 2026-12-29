@@ -406,3 +406,166 @@ test("parseCosemAccessRights decodes attribute and method access rights from Ass
   // 3. Empty/missing rights handled gracefully
   assert.deepEqual(parseCosemAccessRights(undefined), { attributes: [], methods: [] });
 });
+
+test("verifyConnection checks existing TCP/IP and Optical Sonda DLMS sessions without reconnecting", async () => {
+  const originalFetch = globalThis.fetch;
+
+  try {
+    // 1. Disconnected client returns alive=false with zero fetch calls
+    let fetchCalls = 0;
+    globalThis.fetch = (async () => {
+      fetchCalls++;
+      return new Response(JSON.stringify({ ok: false }), { status: 500 });
+    }) as typeof fetch;
+
+    const idleClient = new DlmsSessionClient();
+    const tcpCfg = { ...DEFAULT_CONNECTION_CONFIG, conn_mode: "TCP/IP" as const, ip: "10.180.27.225", port: 4059 };
+    const idleRes = await idleClient.verifyConnection(tcpCfg);
+    assert.equal(idleRes.alive, false);
+    assert.equal(fetchCalls, 0);
+    assert.equal(idleClient.connected, false);
+
+    // 2. TCP/IP WRAPPER alive session (Clock GET returns OK)
+    const aareHex = formatHex(buildWrapperFrame(1, 16, buildAcceptedAare())).replace(/\s+/g, "");
+    const clockOkApdu = new Uint8Array([0xc4, 0x01, 0xc1, 0x00, 0x09, 0x02, 0x07, 0xe9]);
+    const clockOkHex = formatHex(buildWrapperFrame(1, 16, clockOkApdu)).replace(/\s+/g, "");
+    const clockErrApdu = new Uint8Array([0xc4, 0x01, 0xc1, 0x01, 0x04]);
+    const clockErrHex = formatHex(buildWrapperFrame(1, 16, clockErrApdu)).replace(/\s+/g, "");
+
+    let connectCount = 0;
+    let exchangeMode: "ok" | "err_then_ok" | "timeout" = "ok";
+    let exchangeIdx = 0;
+    let disconnectCount = 0;
+
+    globalThis.fetch = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      if (url.endsWith("/api/dlms/connect")) {
+        connectCount++;
+        return new Response(JSON.stringify({ ok: true, sessionId: "verify-tcp-1" }), { status: 200 });
+      }
+      if (url.endsWith("/api/dlms/disconnect")) {
+        disconnectCount++;
+        return new Response(JSON.stringify({ ok: true }), { status: 200 });
+      }
+      if (url.endsWith("/api/dlms/exchange")) {
+        const body = init?.body ? (JSON.parse(String(init.body)) as { frameHex?: string }) : {};
+        if (String(body.frameHex || "").includes("60857405080101")) {
+          return new Response(JSON.stringify({ ok: true, frameHex: aareHex }), { status: 200 });
+        }
+        exchangeIdx++;
+        if (exchangeMode === "ok") {
+          return new Response(JSON.stringify({ ok: true, frameHex: clockOkHex }), { status: 200 });
+        }
+        if (exchangeMode === "err_then_ok") {
+          return new Response(
+            JSON.stringify({ ok: true, frameHex: exchangeIdx === 1 ? clockErrHex : clockOkHex }),
+            { status: 200 }
+          );
+        }
+        return new Response(JSON.stringify({ ok: false, error: "Timed out waiting for DLMS response." }), {
+          status: 502,
+        });
+      }
+      return new Response(JSON.stringify({ ok: true }), { status: 200 });
+    }) as typeof fetch;
+
+    const tcpClient = new DlmsSessionClient();
+    await tcpClient.connect(tcpCfg, "");
+    assert.equal(connectCount, 1);
+
+    const aliveTcp = await tcpClient.verifyConnection(tcpCfg);
+    assert.equal(aliveTcp.alive, true);
+    assert.equal(aliveTcp.respondedObis, "0.0.1.0.0.255");
+    assert.equal(connectCount, 1);
+    assert.equal(tcpClient.connected, true);
+
+    // Clock DLMS error falls back to Serial Number GET on same session
+    exchangeMode = "err_then_ok";
+    exchangeIdx = 0;
+    const fallbackTcp = await tcpClient.verifyConnection(tcpCfg);
+    assert.equal(fallbackTcp.alive, true);
+    assert.equal(fallbackTcp.respondedObis, "0.0.96.1.0.255");
+    assert.equal(connectCount, 1);
+
+    // Timeout drops status to Disconnected and closes stale handle without reconnecting
+    exchangeMode = "timeout";
+    const deadTcp = await tcpClient.verifyConnection(tcpCfg);
+    assert.equal(deadTcp.alive, false);
+    assert.equal(tcpClient.connected, false);
+    assert.equal(connectCount, 1);
+    assert.equal(disconnectCount, 1);
+
+    // 3. Optical Sonda (HDLC) alive & timeout using existing activeSerialTransport
+    const makeIFrameResponse = (apdu: Uint8Array): Uint8Array => {
+      const raw = buildHdlcIFrame(1, 16, 0, 0, 1, apdu);
+      const bytes = new Uint8Array(raw);
+      bytes[9] = 0xe7;
+      const hcs = calculateFcs16(bytes.slice(1, 6));
+      bytes[6] = hcs & 0xff;
+      bytes[7] = (hcs >> 8) & 0xff;
+      const fcs = calculateFcs16(bytes.slice(1, bytes.length - 3));
+      bytes[bytes.length - 3] = fcs & 0xff;
+      bytes[bytes.length - 2] = (fcs >> 8) & 0xff;
+      return bytes;
+    };
+
+    let serialClosed = false;
+    let serialWrites: string[] = [];
+    let serialShouldFail = false;
+
+    const opticalClient = new DlmsSessionClient();
+    const internal = opticalClient as unknown as {
+      activeSerialTransport: {
+        label: string;
+        configure: () => Promise<void>;
+        drain: () => Promise<Uint8Array>;
+        write: (data: Uint8Array) => Promise<Record<string, unknown>>;
+        readLine: () => Promise<Uint8Array>;
+        readHdlcFrame: () => Promise<Uint8Array>;
+        close: () => Promise<void>;
+      };
+      activeServerAddr: number;
+      activeServerPhysical: number;
+    };
+    internal.activeServerAddr = 1;
+    internal.activeServerPhysical = 0;
+    internal.activeSerialTransport = {
+      label: "COM6",
+      configure: async () => {},
+      drain: async () => new Uint8Array(),
+      write: async (data: Uint8Array) => {
+        serialWrites.push(formatHex(data).replace(/\s+/g, ""));
+        return { bytesRequested: data.length, bytesAccepted: data.length };
+      },
+      readLine: async () => new Uint8Array(),
+      readHdlcFrame: async () => {
+        if (serialShouldFail) {
+          throw new Error("Optical Sonda response timed out.");
+        }
+        return makeIFrameResponse(clockOkApdu);
+      },
+      close: async () => {
+        serialClosed = true;
+      },
+    };
+    opticalClient.connected = true;
+
+    const opticalCfg = { ...DEFAULT_CONNECTION_CONFIG, conn_mode: "Optical Sonda" as const, com_port: "COM6" };
+    const aliveOpt = await opticalClient.verifyConnection(opticalCfg);
+    assert.equal(aliveOpt.alive, true);
+    assert.equal(aliveOpt.respondedObis, "0.0.1.0.0.255");
+    assert.equal(opticalClient.connected, true);
+    assert.equal(serialClosed, false);
+
+    serialShouldFail = true;
+    serialWrites = [];
+    const deadOpt = await opticalClient.verifyConnection(opticalCfg);
+    assert.equal(deadOpt.alive, false);
+    assert.equal(opticalClient.connected, false);
+    assert.equal(serialClosed, true);
+    // Must NOT transmit DISC on a timed-out/dropped session (only the failed GET write occurred)
+    assert.equal(serialWrites.length, 1);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

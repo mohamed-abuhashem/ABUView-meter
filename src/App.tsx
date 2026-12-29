@@ -55,7 +55,6 @@ import {
   DlmsSessionClient,
   fetchLocalSerialPorts,
   isWebSerialSupported,
-  runLocalBridgeSelfTest,
   type LocalSerialPortInfo,
 } from "./dlms/transport";
 import { DlmsConnectionError } from "./dlms/errors";
@@ -150,10 +149,11 @@ export default function App() {
   const [hlsKeys, setHlsKeys] = useState<HlsSecurityKeys>({ gak: "", guek: "", kek: "" });
   const [connected, setConnected] = useState(false);
   const [busy, setBusy] = useState(false);
+  const [refreshingConnection, setRefreshingConnection] = useState(false);
+  const refreshInFlightRef = useRef(false);
 
   const [localBridgeSupported, setLocalBridgeSupported] = useState(false);
   const [comModalOpen, setComModalOpen] = useState(false);
-  const [comModalPurpose, setComModalPurpose] = useState<"connect" | "txrx_diag">("connect");
   const [localPorts, setLocalPorts] = useState<LocalSerialPortInfo[]>([]);
   const [selectedComPort, setSelectedComPort] = useState("COM6");
   const [scanningPorts, setScanningPorts] = useState(false);
@@ -536,90 +536,6 @@ export default function App() {
     [activeProfile.manufacturer, config]
   );
 
-  const handleTestTcpPing = async () => {
-    if (busy || config.conn_mode !== "TCP/IP") return;
-    setBusy(true);
-    const label = clientRef.current.endpointLabel(config);
-    setConnOutputText(`Running TEST TCP / PING to ${label}...`);
-    setConnOutputTone("warning");
-    try {
-      const res = await clientRef.current.testTcpPing(config);
-      setConnOutputText(res.message);
-      setConnOutputTone(res.tcpOk ? "success" : "warning");
-    } catch (err) {
-      setConnOutputText((err as Error).message);
-      setConnOutputTone("error");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleTestComBridge = async () => {
-    if (busy || config.conn_mode !== "Optical Sonda") return;
-    setBusy(true);
-    const targetPort =
-      /^COM\d{1,3}$/i.test(config.com_port || "")
-        ? config.com_port.toUpperCase()
-        : selectedComPort || "COM6";
-    setConnOutputText(`Running independent Local COM Bridge self-test (${targetPort})...`);
-    setConnOutputTone("warning");
-    try {
-      const res = await runLocalBridgeSelfTest(targetPort, true);
-      setConnOutputText(res.summaryText);
-      setConnOutputTone(res.ok ? "success" : res.report.platformSupported ? "error" : "warning");
-    } catch (err) {
-      setConnOutputText((err as Error).message);
-      setConnOutputTone("error");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const executeOpticalTxRxDiagnostic = async (effectiveCfg: ConnectionConfig) => {
-    if (busy || connected || effectiveCfg.conn_mode !== "Optical Sonda") return;
-    setBusy(true);
-    const label = clientRef.current.endpointLabel(effectiveCfg);
-    setConnOutputText(`Running safe read-only Optical TX/RX test (${label})...`);
-    setConnOutputTone("warning");
-    try {
-      if (effectiveCfg.com_port !== config.com_port) {
-        updateConfig({ com_port: effectiveCfg.com_port });
-      }
-      const res = await clientRef.current.runOpticalTxRxDiagnostic(effectiveCfg);
-      setConnOutputText(res.summaryText);
-      setConnOutputTone(res.ok ? "success" : res.banner ? "warning" : "error");
-    } catch (err) {
-      const trace = COMM_EVENTS.recent(25)
-        .map((e) => `[${e.timestamp}] [${e.level}] [${e.stage}] ${e.message}`)
-        .join("\n");
-      setConnOutputText(
-        `Optical TX/RX test failed:\n${(err as Error).message}` +
-          (trace ? `\n\nRecent TX/RX Trace:\n${trace}` : "")
-      );
-      setConnOutputTone("error");
-    } finally {
-      setBusy(false);
-    }
-  };
-
-  const handleTestOpticalTxRx = async () => {
-    if (busy || connected || config.conn_mode !== "Optical Sonda") return;
-    const probe = await refreshLocalPorts();
-    if (probe.localBridgeSupported) {
-      if (/^COM\d{1,3}$/i.test(config.com_port || "")) {
-        await executeOpticalTxRxDiagnostic({
-          ...config,
-          com_port: config.com_port.toUpperCase(),
-        });
-      } else {
-        setComModalPurpose("txrx_diag");
-        setComModalOpen(true);
-      }
-      return;
-    }
-    await executeOpticalTxRxDiagnostic({ ...config, com_port: "Web Serial" });
-  };
-
   const refreshLocalPorts = async (preferredHint?: string) => {
     setScanningPorts(true);
     try {
@@ -794,7 +710,6 @@ export default function App() {
     if (normalizedCfg.conn_mode === "Optical Sonda") {
       const probe = await refreshLocalPorts();
       if (probe.localBridgeSupported) {
-        setComModalPurpose("connect");
         setComModalOpen(true);
         return;
       }
@@ -822,23 +737,27 @@ export default function App() {
     }
   };
 
-  const handleRefreshCatalog = async () => {
-    if (busy || !connected) return;
+  const handleRefreshConnection = async () => {
+    if (busy || refreshingConnection || refreshInFlightRef.current) return;
+    refreshInFlightRef.current = true;
+    setRefreshingConnection(true);
     setBusy(true);
-    setConnOutputText("Loading Association View from meter...");
+    setConnOutputText("Checking active DLMS connection with the meter...");
     setConnOutputTone("warning");
     try {
-      const list = await clientRef.current.loadAssociationView(config);
-      setObjects(list);
-      await saveStore("objects_cache", list);
-      setConnOutputText(`Loaded ${list.length} COSEM objects successfully.`);
-      setConnOutputTone("success");
+      const result = await clientRef.current.verifyConnection(config);
+      setConnected(result.alive);
+      setConnOutputText(result.message);
+      setConnOutputTone(result.alive ? "success" : "error");
     } catch (err) {
-      const rawMsg = (err as Error).message || String(err);
-      const stage = classifyDlmsFailureStage(rawMsg, "Association View");
-      setConnOutputText(`Catalog refresh failed (Stage: ${stage}):\n${formatStagedErrorMessage(stage, rawMsg)}`);
+      setConnected(false);
+      setConnOutputText(
+        `Status: Disconnected — failed to verify connection: ${(err as Error).message || String(err)}`
+      );
       setConnOutputTone("error");
     } finally {
+      refreshInFlightRef.current = false;
+      setRefreshingConnection(false);
       setBusy(false);
     }
   };
@@ -854,18 +773,6 @@ export default function App() {
       setConnOutputText("No saved local catalog found yet.");
       setConnOutputTone("warning");
     }
-  };
-
-  const handleShowCommTrace = () => {
-    const recent = COMM_EVENTS.recent(80);
-    if (recent.length === 0) {
-      setConnOutputText("No communication diagnostics recorded yet.");
-    } else {
-      setConnOutputText(
-        recent.map((e) => `[${e.timestamp}] [${e.level}] [${e.stage}] ${e.message}`).join("\n")
-      );
-    }
-    setConnOutputTone("muted");
   };
 
   const runBatchRead = async (
@@ -1388,6 +1295,7 @@ export default function App() {
                 hlsKeys={hlsKeys}
                 connected={connected}
                 busy={busy}
+                refreshing={refreshingConnection}
                 localBridgeSupported={localBridgeSupported}
                 localPorts={localPorts}
                 scanningPorts={scanningPorts}
@@ -1398,14 +1306,9 @@ export default function App() {
                 onUpdateHlsKeys={setHlsKeys}
                 onLoadMumsPreset={handleLoadMumsPreset}
                 onRefreshPorts={() => void refreshLocalPorts(config.com_port)}
-                onTestTcpPing={handleTestTcpPing}
-                onTestComBridge={handleTestComBridge}
-                onTestOpticalTxRx={handleTestOpticalTxRx}
                 onConnect={handleConnect}
                 onDisconnect={handleDisconnect}
-                onRefreshCatalog={handleRefreshCatalog}
-                onLoadLocalCatalog={handleLoadLocalCatalog}
-                onShowCommTrace={handleShowCommTrace}
+                onRefreshConnection={handleRefreshConnection}
               />
             )}
 
@@ -1580,11 +1483,7 @@ export default function App() {
               auth_mode: normalizeAuthMode(config.auth_mode),
               com_port: selectedComPort,
             };
-            if (comModalPurpose === "txrx_diag") {
-              void executeOpticalTxRxDiagnostic(nextCfg);
-            } else {
-              void executeConnect(nextCfg);
-            }
+            void executeConnect(nextCfg);
           }
         }}
         onUseWebSerial={() => {
@@ -1594,11 +1493,7 @@ export default function App() {
             auth_mode: normalizeAuthMode(config.auth_mode),
             com_port: "Web Serial",
           };
-          if (comModalPurpose === "txrx_diag") {
-            void executeOpticalTxRxDiagnostic(nextCfg);
-          } else {
-            void executeConnect(nextCfg);
-          }
+          void executeConnect(nextCfg);
         }}
         onCancel={() => setComModalOpen(false)}
       />
