@@ -447,21 +447,6 @@ export const DEFAULT_METER_INFO: BatchConfigItem[] = [
   { name: "Current Tariff Type", class_id: 1, logical_name: "1.0.136.100.0.255", attribute: 2 },
 ];
 
-export const DEFAULT_BILLING_ITEMS: BatchConfigItem[] = [
-  { name: "Active Energy Import (+A)", class_id: 3, logical_name: "1.0.1.8.0.255", attribute: 2, scale: 0.01, unit: "kWh" },
-  { name: "Active Energy Export (-A)", class_id: 3, logical_name: "1.0.2.8.0.255", attribute: 2, scale: 0.01, unit: "kWh" },
-  { name: "Reactive Energy Import (+R)", class_id: 3, logical_name: "1.0.3.8.0.255", attribute: 2, scale: 0.01, unit: "kvarh" },
-  { name: "Reactive Energy Export (-R)", class_id: 3, logical_name: "1.0.4.8.0.255", attribute: 2, scale: 0.01, unit: "kvarh" },
-  { name: "Meter Remaining Energy", class_id: 3, logical_name: "1.0.140.129.3.255", attribute: 2, scale: 0.01, unit: "kWh" },
-  { name: "Money Used (Current Period)", class_id: 3, logical_name: "1.0.0.29.0.255", attribute: 2, scale: 0.01, unit: "EGP" },
-  { name: "kWh Used (Current Period)", class_id: 3, logical_name: "1.0.1.29.0.255", attribute: 2, scale: 0.01, unit: "kWh" },
-  { name: "Money Used (Last Period)", class_id: 3, logical_name: "1.0.0.29.1.255", attribute: 2, scale: 0.01, unit: "EGP" },
-  { name: "kWh Used (Last Period)", class_id: 3, logical_name: "1.0.1.29.1.255", attribute: 2, scale: 0.01, unit: "kWh" },
-  { name: "Number of Charging Times", class_id: 1, logical_name: "1.0.129.129.7.255", attribute: 2, scale: 1.0, unit: "" },
-  { name: "Last Charging Date", class_id: 1, logical_name: "1.0.129.129.8.255", attribute: 2, scale: 1.0, unit: "" },
-  { name: "Emergency Credit Limit", class_id: 3, logical_name: "1.0.134.129.4.255", attribute: 2, scale: 0.01, unit: "EGP" },
-];
-
 export const DEFAULT_MEASUREMENTS: BatchConfigItem[] = [
   { name: "Instantaneous Voltage L1", class_id: 3, logical_name: "1.0.32.7.0.255", attribute: 2, scale: 0.1, unit: "V" },
   { name: "Instantaneous Voltage L2", class_id: 3, logical_name: "1.0.52.7.0.255", attribute: 2, scale: 0.1, unit: "V" },

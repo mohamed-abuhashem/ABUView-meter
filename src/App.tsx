@@ -11,13 +11,11 @@ import {
   LayoutDashboard,
   ListChecks,
   Menu,
-  Receipt,
   X,
   Zap,
 } from "lucide-react";
 import {
   APP_VERSION,
-  DEFAULT_BILLING_ITEMS,
   DEFAULT_CONNECTION_CONFIG,
   DEFAULT_MEASUREMENTS,
   DEFAULT_METER_INFO,
@@ -171,7 +169,6 @@ export default function App() {
   const [obisLabels, setObisLabels] = useState<Record<string, string>>(DEFAULT_OBIS_LABELS);
   const [objects, setObjects] = useState<CosemObjectEntry[]>([]);
   const [meterInfoConfig, setMeterInfoConfig] = useState<BatchConfigItem[]>(DEFAULT_METER_INFO);
-  const [billingConfig, setBillingConfig] = useState<BatchConfigItem[]>(DEFAULT_BILLING_ITEMS);
   const [measurementsConfig, setMeasurementsConfig] =
     useState<BatchConfigItem[]>(DEFAULT_MEASUREMENTS);
   const [inventory, setInventory] = useState<MeterInventoryRecord[]>([]);
@@ -298,7 +295,6 @@ export default function App() {
         savedLabels,
         savedObjects,
         savedInfo,
-        savedBilling,
         savedMeas,
         savedInv,
       ] = await Promise.all([
@@ -307,7 +303,6 @@ export default function App() {
         fetchStore<Record<string, string>>("obis_labels"),
         fetchStore<CosemObjectEntry[]>("objects_cache"),
         fetchStore<BatchConfigItem[]>("meter_info_config"),
-        fetchStore<BatchConfigItem[]>("billing_config"),
         fetchStore<BatchConfigItem[]>("measurements_config"),
         fetchStore<MeterInventoryRecord[]>("meters_inventory"),
       ]);
@@ -347,9 +342,6 @@ export default function App() {
       }
       if (Array.isArray(savedInfo) && savedInfo.length > 0) {
         setMeterInfoConfig(savedInfo);
-      }
-      if (Array.isArray(savedBilling) && savedBilling.length > 0) {
-        setBillingConfig(savedBilling);
       }
       if (Array.isArray(savedMeas) && savedMeas.length > 0) {
         setMeasurementsConfig(savedMeas);
@@ -877,17 +869,12 @@ export default function App() {
   };
 
   const runBatchRead = async (
-    domain: "meter_info" | "billing" | "measurements",
+    domain: "meter_info" | "measurements",
     items: BatchConfigItem[]
   ) => {
     if (busy || !connected) return;
     setBusy(true);
-    const setter =
-      domain === "meter_info"
-        ? setMeterInfoValues
-        : domain === "billing"
-        ? setBillingValues
-        : setMeasurementValues;
+    const setter = domain === "meter_info" ? setMeterInfoValues : setMeasurementValues;
     const useScale = domain !== "meter_info";
 
     setter((prev) => {
@@ -944,17 +931,14 @@ export default function App() {
     }
   };
 
-  const handleReadSingleTop = async (domain: "meter_info" | "billing", obis: string) => {
+  const handleReadSingleTop = async (domain: "meter_info", obis: string) => {
     if (busy || !connected) return;
     setBusy(true);
-    const setter = domain === "meter_info" ? setMeterInfoValues : setBillingValues;
+    const setter = setMeterInfoValues;
     try {
       const rawVal = await clientRef.current.readAttributeRaw(config, 1, obis, 2);
       const rawStr = formatMeterValue(rawVal);
-      const formatted =
-        domain === "billing" && obis === "1.0.140.129.0.255"
-          ? formatBalanceValue(rawVal)
-          : rawStr;
+      const formatted = rawStr;
       setter((prev) => ({
         ...prev,
         [obis]: { raw: rawStr, formatted, status: "OK" },
@@ -1030,7 +1014,6 @@ export default function App() {
 
     const sections: Array<[string, BatchConfigItem[], Record<string, BatchReadValue>]> = [
       ["Meter Information", meterInfoConfig, meterInfoValues],
-      ["Billing & Balance", billingConfig, billingValues],
       ["Measurements", measurementsConfig, measurementValues],
     ];
 
@@ -1272,7 +1255,6 @@ export default function App() {
     { page: "Connection", icon: Cable },
     { page: "Meter Information", icon: Gauge },
     { page: "Billing", icon: CalendarRange },
-    { page: "Billing & Balance", icon: Receipt },
     { page: "Measurements", icon: Activity },
     { page: "Load Profile", icon: FileSpreadsheet },
     { page: "Events & Logs", icon: ListChecks },
@@ -1281,7 +1263,6 @@ export default function App() {
   ];
 
   const serialTop = meterInfoValues["0.0.96.1.0.255"];
-  const balanceTop = billingValues["1.0.140.129.0.255"];
 
   return (
     <div className="min-h-screen bg-[#F4F7F8] text-slate-900 flex flex-col">
@@ -1499,39 +1480,6 @@ export default function App() {
                 onStopReading={handleStopBillingRead}
                 onExportCsv={handleExportBillingCsv}
                 onExportExcel={handleExportBillingExcel}
-              />
-            )}
-
-            {activePage === "Billing & Balance" && (
-              <BatchTableView
-                title="Billing & Balance"
-                description="Read remaining balance, remaining energy, billing period usage, and charging history."
-                topBannerLabel="Remaining Balance:"
-                topBannerValue={balanceTop ? balanceTop.formatted : "N/A"}
-                topBannerTone={
-                  balanceTop?.status === "OK"
-                    ? "success"
-                    : balanceTop?.status === "Reading..."
-                    ? "warning"
-                    : balanceTop
-                    ? "error"
-                    : "muted"
-                }
-                topBannerActionLabel="Read Balance"
-                onTopBannerRead={() => handleReadSingleTop("billing", "1.0.140.129.0.255")}
-                items={billingConfig}
-                defaultItems={DEFAULT_BILLING_ITEMS}
-                values={billingValues}
-                busy={busy}
-                connected={connected}
-                useScale={true}
-                resolveLabel={resolveLabel}
-                onReadItems={(items) => runBatchRead("billing", items)}
-                onSaveConfig={(items) => {
-                  setBillingConfig(items);
-                  saveStore("billing_config", items);
-                }}
-                onExportCsv={handleExportAllCsv}
               />
             )}
 

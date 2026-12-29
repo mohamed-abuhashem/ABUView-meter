@@ -12,7 +12,6 @@ export type WorkspacePage =
   | "Connection"
   | "Meter Information"
   | "Billing"
-  | "Billing & Balance"
   | "Measurements"
   | "Load Profile"
   | "Events & Logs"
@@ -221,7 +220,6 @@ export const DashboardView: React.FC<DashboardViewProps> = ({
                 [
                   "Meter Information",
                   "Billing",
-                  "Billing & Balance",
                   "Measurements",
                   "Load Profile",
                   "Events & Logs",

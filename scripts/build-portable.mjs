@@ -121,6 +121,7 @@ async function main() {
 
   // 3. Build production frontend
   log("Building production frontend (vite build)...");
+  fs.rmSync(path.join(ROOT, "dist"), { recursive: true, force: true });
   execFileSync("npm", ["run", "build"], { cwd: ROOT, stdio: "inherit" });
   const distSrc = path.join(ROOT, "dist");
   if (!fs.existsSync(path.join(distSrc, "index.html"))) {
