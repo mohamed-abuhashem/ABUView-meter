@@ -129,6 +129,12 @@ export type CommInterfaceType = "WRAPPER" | "HDLC";
 export type DlmsStandard = "DLMS";
 export type ConfigAuthLevel = "NONE" | "LOW" | "HIGH";
 
+export interface HlsSecurityKeys {
+  gak: string;
+  guek: string;
+  kek: string;
+}
+
 export interface ConnectionConfig {
   conn_mode: CommMode;
   ip: string;

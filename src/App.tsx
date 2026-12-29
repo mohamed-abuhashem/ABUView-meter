@@ -29,6 +29,7 @@ import {
   type CommEvent,
   type ConnectionConfig,
   type CosemObjectEntry,
+  type HlsSecurityKeys,
   type MeterInventoryRecord,
   type ProfileGenericState,
 } from "./dlms/constants";
@@ -148,6 +149,7 @@ export default function App() {
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [config, setConfig] = useState<ConnectionConfig>(DEFAULT_CONNECTION_CONFIG);
   const [llsPassword, setLlsPassword] = useState("");
+  const [hlsKeys, setHlsKeys] = useState<HlsSecurityKeys>({ gak: "", guek: "", kek: "" });
   const [connected, setConnected] = useState(false);
   const [busy, setBusy] = useState(false);
 
@@ -177,6 +179,7 @@ export default function App() {
   const profilePasswordsRef = useRef<Record<string, string>>({
     [MUMS_INITIAL_COMM_PROFILE.id]: MUMS_INITIAL_DEFAULT_PASSWORD,
   });
+  const profileHlsKeysRef = useRef<Record<string, HlsSecurityKeys>>({});
 
   const [meterInfoValues, setMeterInfoValues] = useState<Record<string, BatchReadValue>>({});
   const [billingValues, setBillingValues] = useState<Record<string, BatchReadValue>>({});
@@ -409,6 +412,7 @@ export default function App() {
 
       if (config.active_comm_profile_id) {
         profilePasswordsRef.current[config.active_comm_profile_id] = llsPassword;
+        profileHlsKeysRef.current[config.active_comm_profile_id] = hlsKeys;
       }
 
       const nextCfg = applyProfileToConnectionConfig(config, target);
@@ -430,6 +434,13 @@ export default function App() {
         (target.id === MUMS_INITIAL_COMM_PROFILE.id ? MUMS_INITIAL_DEFAULT_PASSWORD : "");
       setLlsPassword(rememberedPw);
 
+      const rememberedKeys = profileHlsKeysRef.current[target.id] ?? {
+        gak: "",
+        guek: "",
+        kek: "",
+      };
+      setHlsKeys(rememberedKeys);
+
       COMM_EVENTS.record(
         "PROFILE",
         `Loaded communication profile "${target.name}" (${target.interfaceType}, ${target.standard}, client=${target.clientAddress}, serverPhysical=${target.serverAddress}, logicalServer=${target.logicalServerAddress}, auth=${target.authentication}, referencing=${target.useLogicalName ? "LN" : "SN"}).`,
@@ -442,7 +453,7 @@ export default function App() {
       );
       setConnOutputTone("muted");
     },
-    [config, connected, llsPassword, savedCommProfiles]
+    [config, connected, hlsKeys, llsPassword, savedCommProfiles]
   );
 
   const handleLoadMumsPreset = useCallback(() => {
@@ -464,6 +475,7 @@ export default function App() {
       profile.updatedAt = new Date().toISOString();
 
       profilePasswordsRef.current[id] = llsPassword;
+      profileHlsKeysRef.current[id] = hlsKeys;
 
       const nextList = sanitizeStoredProfileList(
         existing
@@ -482,7 +494,7 @@ export default function App() {
       setConnOutputText(`Saved communication profile "${profile.name}".`);
       setConnOutputTone("success");
     },
-    [config, connected, llsPassword, savedCommProfiles, updateConfig]
+    [config, connected, hlsKeys, llsPassword, savedCommProfiles, updateConfig]
   );
 
   const handleDeleteCommProfile = useCallback(
@@ -492,6 +504,7 @@ export default function App() {
       if (!target) return;
       const nextList = savedCommProfiles.filter((p) => p.id !== profileId);
       delete profilePasswordsRef.current[profileId];
+      delete profileHlsKeysRef.current[profileId];
       setSavedCommProfiles(nextList);
       saveStore("comm_profiles", nextList);
       if (config.active_comm_profile_id === profileId) {
@@ -761,6 +774,21 @@ export default function App() {
       auth_mode: normalizedAuth,
       auth_level: config.auth_level ?? (normalizedAuth === "LLS" ? "LOW" : "NONE"),
     };
+
+    if (normalizedCfg.auth_level === "HIGH") {
+      const missing: string[] = [];
+      if (!hlsKeys.gak.trim()) missing.push("GAK");
+      if (!hlsKeys.guek.trim()) missing.push("GUEK");
+      if (!hlsKeys.kek.trim()) missing.push("KEK");
+      if (missing.length > 0) {
+        const msg = `HLS requires GAK, GUEK, and KEK keys. Missing: ${missing.join(", ")}.`;
+        const staged = formatStagedErrorMessage("Authentication", msg);
+        COMM_EVENTS.record("CONFIG", staged, "ERROR");
+        setConnOutputText(`Validation error (Stage: Authentication): ${msg}`);
+        setConnOutputTone("error");
+        return;
+      }
+    }
 
     const validation = validateConnectionProfile(normalizedCfg, llsPassword);
     if (!validation.ok) {
@@ -1376,7 +1404,7 @@ export default function App() {
               <ConnectionView
                 config={config}
                 llsPassword={llsPassword}
-                savedProfiles={savedCommProfiles}
+                hlsKeys={hlsKeys}
                 connected={connected}
                 busy={busy}
                 localBridgeSupported={localBridgeSupported}
@@ -1386,10 +1414,8 @@ export default function App() {
                 outputTone={connOutputTone}
                 onUpdateConfig={updateConfig}
                 onUpdatePassword={setLlsPassword}
-                onLoadCommProfile={handleLoadCommProfile}
+                onUpdateHlsKeys={setHlsKeys}
                 onLoadMumsPreset={handleLoadMumsPreset}
-                onSaveCommProfile={handleSaveCommProfile}
-                onDeleteCommProfile={handleDeleteCommProfile}
                 onRefreshPorts={() => void refreshLocalPorts(config.com_port)}
                 onTestTcpPing={handleTestTcpPing}
                 onTestComBridge={handleTestComBridge}
